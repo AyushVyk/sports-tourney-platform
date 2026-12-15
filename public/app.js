@@ -11,7 +11,7 @@ const S = {
   menu: null, demo: false, cat: 'all', day: {},
   schoolId: store.get('schoolId') || 'SC1', venueId: store.get('venueId') || 'V1',
   parentPhone: null, photos: {}, modal: null, vf: null, tamper: {}, applied: null,
-  lastEventId: null, newEvents: new Set(), pulse: null,
+  lastEventId: null, newEvents: new Set(), pulse: null, q: {},
   cost: { schools: 8, perSchool: 240, verify: 3, msgs: 6, msgRate: 0.12, base: 32000, varHost: 0.8 },
 };
 
@@ -44,6 +44,17 @@ function crest(st, teamOrSchool, size = 24) {
 const LOGO = `<svg class="logo" viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="21" fill="none" stroke="currentColor" stroke-width="2.5"/><path d="M24 9l3.9 9.4 10.1.8-7.7 6.6 2.4 9.9L24 30.4l-8.7 5.3 2.4-9.9-7.7-6.6 10.1-.8z" fill="currentColor"/></svg>`;
 const CHEV = `<svg class="chev" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4" fill="none" stroke="currentColor" stroke-width="2"/></svg>`;
 const CHEV_R = `<svg class="chev-r" viewBox="0 0 16 16" aria-hidden="true"><path d="M6 4l4 4-4 4" fill="none" stroke="currentColor" stroke-width="2"/></svg>`;
+
+// ---------- search ----------
+// Each list keeps its own query in S.q[key]; every word typed must appear somewhere in the row.
+const qOf = (key) => (S.q[key] || '').trim();
+const hit = (q, ...fields) => !q || q.toLowerCase().split(/\s+/).every((w) => fields.some((f) => String(f ?? '').toLowerCase().includes(w)));
+function searchBox(key, placeholder, cls = '') {
+  const v = S.q[key] || '';
+  return `<div class="srch ${cls}"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M13 13l4.5 4.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+    <input type="search" data-search="${esc(key)}" value="${esc(v)}" placeholder="${esc(placeholder)}" aria-label="${esc(placeholder)}" autocomplete="off" spellcheck="false">${v ? `<button type="button" class="srch-x" data-action="q-clear" data-key="${esc(key)}" aria-label="Clear search">×</button>` : ''}</div>`;
+}
+const noHits = (q) => `<div class="empty">Nothing matches “${esc(q)}”.</div>`;
 
 function teamLabel(st, teamId) {
   const t = L.teamOf(st, teamId);
@@ -364,21 +375,29 @@ function pageMatches(st, ctx, comps) {
     return `<button class="day ${d === day ? 'on' : ''} ${d === today ? 'today' : ''}" data-action="day" data-key="${esc(key)}" data-day="${d}">
       <span class="dw">${d === today ? 'Today' : DAYS[dd.getDay()].slice(0, 3)}</span><span class="dn">${dd.getDate()}</span><span class="dm">${MON[dd.getMonth()]}</span>${hasLive ? '<span class="dl">Live</span>' : ''}</button>`;
   }).join('')}</div>`;
-  const dayMs = all.filter((m) => m.date === day);
-  const blocks = [];
-  for (const { cat, comp } of shown) {
-    const ms = dayMs.filter((m) => m.compId === comp.id).sort((a, b) => a.time.localeCompare(b.time));
-    if (!ms.length) continue;
-    const groups = {};
-    ms.forEach((m) => { const k = m.stage === 'group' ? `Group stage · Matchday ${m.round}` : m.roundName; (groups[k] = groups[k] || []).push(m); });
-    for (const [label, list] of Object.entries(groups)) {
-      blocks.push(`<div class="m-block"><div class="m-block-h"><b>${esc(cat.name)}</b><span>${esc(label)}</span></div>${list.map((m) => matchRow(st, m, ctx)).join('')}</div>`);
+  const qKey = `m:${ctx.sport}/${ctx.slug}`;
+  const q = qOf(qKey);
+  const sideText = (id) => { const t = id && L.teamOf(st, id); if (!t) return ''; const sc = L.schoolOf(st, t.schoolId); return `${teamLabel(st, id)} ${sc.name} ${sc.short} ${sc.city}`; };
+  const found = q ? all.filter((m) => hit(q, sideText(m.home), sideText(m.away), L.venueOf(st, m.venueId).name)) : null;
+  const blocksFor = (ms, dated) => {
+    const out = [];
+    for (const { cat, comp } of shown) {
+      const list0 = ms.filter((m) => m.compId === comp.id).sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time));
+      const groups = {};
+      list0.forEach((m) => { const k = (dated ? fmtDate(m.date) + ' · ' : '') + (m.stage === 'group' ? `Group stage · Matchday ${m.round}` : m.roundName); (groups[k] = groups[k] || []).push(m); });
+      for (const [label, list] of Object.entries(groups)) {
+        out.push(`<div class="m-block"><div class="m-block-h"><b>${esc(cat.name)}</b><span>${esc(label)}</span></div>${list.map((m) => matchRow(st, m, ctx)).join('')}</div>`);
+      }
     }
-  }
+    return out.join('');
+  };
+  const body = found && !found.length ? noHits(q)
+    : found ? `<h2 class="day-h">${found.length} match${found.length === 1 ? '' : 'es'}<span class="day-sub">for “${esc(q)}”, all dates</span></h2>${blocksFor(found, true) || noHits(q)}`
+    : `<h2 class="day-h">${fmtLong(day || today)}</h2>${blocksFor(all.filter((m) => m.date === day), false) || '<div class="empty">No matches on this day.</div>'}`;
   return `${band('Matches', catTabs(st, ctx) + strip, 'with-days')}
   <main class="wrap page">
-    <h2 class="day-h">${fmtLong(day || today)}</h2>
-    ${blocks.join('') || '<div class="empty">No matches on this day.</div>'}
+    <div class="tools">${searchBox(qKey, 'Find a school, team or venue')}</div>
+    ${body}
   </main>`;
 }
 
@@ -510,12 +529,15 @@ function pageSchools(st, ctx, comps) {
   const shown = catsShown(st).map((c) => comps.find((x) => x.cat.id === c.id)).filter((x) => x.comp);
   const bySchool = {};
   for (const { cat, comp } of shown) for (const id of comp.teamIds) { const t = L.teamOf(st, id); (bySchool[t.schoolId] = bySchool[t.schoolId] || []).push({ cat, t }); }
-  const cards = Object.entries(bySchool).sort((a, b) => L.schoolOf(st, a[0]).name.localeCompare(L.schoolOf(st, b[0]).name)).map(([sid, list]) => {
+  const qKey = 'schools';
+  const q = qOf(qKey);
+  const cards = Object.entries(bySchool).filter(([sid]) => { const sc = L.schoolOf(st, sid); return hit(q, sc.name, sc.short, sc.city, sc.code); })
+    .sort((a, b) => L.schoolOf(st, a[0]).name.localeCompare(L.schoolOf(st, b[0]).name)).map(([sid, list]) => {
     const sc = L.schoolOf(st, sid);
     return `<div class="sc-card">${crest(st, sc, 56)}<div class="sc-body"><b>${esc(sc.name)}</b><span class="sc-city">${esc(sc.city)}</span>
       <ul class="sc-list">${list.map(({ cat, t }) => { const [lbl, k] = teamProgress(st, t); return `<li><span>${esc(cat.name)}</span><span class="pg ${k}">${esc(lbl)}</span></li>`; }).join('')}</ul></div></div>`;
   }).join('');
-  return `${band('Schools', catTabs(st, ctx))}<main class="wrap page"><div class="sc-grid">${cards || '<div class="empty">No schools.</div>'}</div></main>`;
+  return `${band('Schools', catTabs(st, ctx))}<main class="wrap page"><div class="tools">${searchBox(qKey, 'Search schools or cities')}</div>${cards ? `<div class="sc-grid">${cards}</div>` : q ? noHits(q) : '<div class="empty">No schools.</div>'}</main>`;
 }
 
 // ---- match page ----
@@ -677,6 +699,7 @@ function viewOrg(st, p) {
 }
 function orgCompetitions(st) {
   const comps = L.competitions(st);
+  const q = qOf('org-comps');
   const rows = comps.map((c) => {
     const sp = L.sportOf(st, c.sportId);
     const ms = L.compMatches(st, c.id).filter((m) => !m.bye);
@@ -685,12 +708,14 @@ function orgCompetitions(st) {
     const status = L.compStatus(st, c);
     const champ = L.champion(st, c.id);
     const stage = status === 'complete' ? `Champions: ${teamLabel(st, champ)}` : status === 'knockout' ? (ms.filter((m) => m.stage === 'knockout' && m.status !== 'completed')[0] || {}).roundName || 'Knockout' : 'Group stage';
+    if (!hit(q, sp.name, L.categoryOf(st, c.categoryId).name, c.categoryId, c.gender, stage, live ? 'live' : '')) return '';
     return `<tr><td><b>${esc(sp.name)}</b> <span class="muted">${esc(L.categoryOf(st, c.categoryId).name)} ${esc(c.gender)}</span></td><td>${c.teamIds.length}</td>
       <td>${esc(stage)}${live ? ` <span class="live-tag">${live} live</span>` : ''}</td><td>${done}/${ms.length}</td>
       <td class="r">${status !== 'complete' ? `<button class="btn sm" data-action="simulate" data-comp="${c.id}">Play next round</button>` : ''} <a class="btn sm ghost" href="${compLink(st, c)}">Public page</a></td></tr>`;
   }).join('');
   return portalShell('org', 'competitions', 'Competitions', '', `<p class="lead">“Play next round” fills in results instantly for the demo. On match day, venue staff enter scores and matches also play out on their own at kick-off time.</p>
-    <div class="card flush"><div class="tbl-scroll"><table class="tbl"><thead><tr><th>Competition</th><th>Teams</th><th>Stage</th><th>Played</th><th></th></tr></thead><tbody>${rows}</tbody></table></div></div>`);
+    <div class="tools">${searchBox('org-comps', 'Filter by sport, age group, gender or stage')}</div>
+    ${rows ? `<div class="card flush"><div class="tbl-scroll"><table class="tbl"><thead><tr><th>Competition</th><th>Teams</th><th>Stage</th><th>Played</th><th></th></tr></thead><tbody>${rows}</tbody></table></div></div>` : noHits(q)}`);
 }
 function playerTeam(st, sid) { return st.teams.find((t) => t.playerIds.includes(sid)); }
 function orgReview(st) {
@@ -710,26 +735,38 @@ function orgReview(st) {
     ${section(`Waiting for parents <span class="count">${f.pending.length}</span>`, f.pending.length ? `<div class="card flush"><div class="tbl-scroll"><table class="tbl"><thead><tr><th>Player</th><th>School</th><th>DigiLocker</th><th></th></tr></thead><tbody>${pendRows}</tbody></table></div></div>` : '<div class="empty">None.</div>')}`);
 }
 function orgSchools(st) {
-  const cur = st.schools.filter((s) => s.season !== 'next');
-  const apps = st.schools.filter((s) => s.season === 'next');
+  const q = qOf('org-schools');
+  const m = (s) => hit(q, s.name, s.short, s.city, s.adminName, s.adminEmail);
+  const cur = st.schools.filter((s) => s.season !== 'next' && m(s));
+  const apps = st.schools.filter((s) => s.season === 'next' && m(s));
   return portalShell('org', 'schools', 'Schools', '', `
+    <div class="tools">${searchBox('org-schools', 'Search by school, city or coordinator')}</div>
     ${section(`Applications for next season <span class="count">${apps.filter((s) => s.status === 'pending').length}</span>`, apps.length ? `<div class="card flush"><div class="tbl-scroll"><table class="tbl"><thead><tr><th>School</th><th>City</th><th>Coordinator</th><th>Applied</th><th>Status</th><th></th></tr></thead><tbody>
       ${apps.map((s) => `<tr><td><span class="club-in">${crest(st, s, 22)}<b>${esc(s.name)}</b></span></td><td>${esc(s.city)}</td><td>${esc(s.adminName)}<div class="muted small">${esc(s.adminEmail)}</div></td><td>${fmtDate(s.registeredAt)}</td>
         <td>${s.status === 'pending' ? badge('Pending', 'warn') : s.status === 'approved' ? badge('Accepted', 'ok') : badge('Declined', 'err')}</td>
         <td class="r">${s.status === 'pending' ? `<button class="btn sm primary" data-action="school" data-id="${s.id}" data-do="approve">Accept</button> <button class="btn sm danger" data-action="school" data-id="${s.id}" data-do="reject">Decline</button>` : ''}</td></tr>`).join('')}
-    </tbody></table></div></div>` : '<div class="empty">No applications yet. They arrive from the <a href="#/register">registration page</a>.</div>')}
-    ${section(`Taking part this season <span class="count">${cur.length}</span>`, `<div class="card flush"><div class="tbl-scroll"><table class="tbl"><thead><tr><th>School</th><th>City</th><th>Coordinator</th><th>Teams</th></tr></thead><tbody>
+    </tbody></table></div></div>` : q ? noHits(q) : '<div class="empty">No applications yet. They arrive from the <a href="#/register">registration page</a>.</div>')}
+    ${section(`Taking part this season <span class="count">${cur.length}</span>`, !cur.length ? noHits(q) : `<div class="card flush"><div class="tbl-scroll"><table class="tbl"><thead><tr><th>School</th><th>City</th><th>Coordinator</th><th>Teams</th></tr></thead><tbody>
       ${cur.map((s) => `<tr><td><span class="club-in">${crest(st, s, 22)}<b>${esc(s.name)}</b></span></td><td>${esc(s.city)}</td><td>${esc(s.adminName)}<div class="muted small">${esc(s.adminEmail)}</div></td><td>${st.teams.filter((t) => t.schoolId === s.id).length}</td></tr>`).join('')}
     </tbody></table></div></div>`)}`);
 }
 function orgPayments(st) {
   const paid = st.payments.filter((x) => x.status === 'paid');
+  const q = qOf('org-pay');
+  const STATUS = { paid: 'Paid', created: 'Created', authorized: 'Awaiting webhook', failed: 'Failed' };
+  const list = st.payments.filter((x) => {
+    if (!q) return true;
+    const sc = L.schoolOf(st, x.schoolId);
+    const t = L.teamOf(st, x.teamId);
+    return hit(q, x.orderId, x.paymentId, sc.name, sc.short, L.compName(st, t), t.categoryId, x.method, STATUS[x.status]);
+  }).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   return portalShell('org', 'payments', 'Payments', '', `
     <p class="lead">Entry fees were collected before registration closed: ${money(st.config.fee.amount)} per team. A fee counts only once Razorpay's signed webhook is verified.</p>
     <div class="stats">${`<div class="stat"><span>Collected</span><b>${money(paid.reduce((a, x) => a + x.amount, 0))}</b></div><div class="stat"><span>Payments</span><b>${paid.length}</b></div><div class="stat"><span>Failed / pending</span><b>${st.payments.length - paid.length}</b></div>`}</div>
-    <div class="card flush"><div class="tbl-scroll"><table class="tbl"><thead><tr><th>Order</th><th>School · Team</th><th class="r">Amount</th><th>Method</th><th>Status</th><th>Webhook</th></tr></thead><tbody>
-    ${st.payments.slice().sort((a, b) => b.createdAt.localeCompare(a.createdAt)).map((x) => { const t = L.teamOf(st, x.teamId); return `<tr><td class="mono">${esc(x.orderId)}<div class="muted">${esc(x.paymentId || '')}</div></td><td>${esc(L.schoolOf(st, x.schoolId).short)}<div class="muted small">${esc(L.compName(st, t))}</div></td><td class="r">${money(x.amount)}</td><td>${esc((x.method || '—').toUpperCase())}</td><td>${{ paid: badge('Paid', 'ok'), created: badge('Created'), authorized: badge('Awaiting webhook', 'warn'), failed: badge('Failed', 'err') }[x.status]}</td><td class="small">${x.signatureVerified ? 'Signature verified<div class="muted">' + fmtTs(x.confirmedAt) + '</div>' : '—'}</td></tr>`; }).join('')}
-    </tbody></table></div></div>`);
+    <div class="tools">${searchBox('org-pay', 'Search by order, payment ID, school or team')}</div>
+    ${list.length ? `<div class="card flush"><div class="tbl-scroll"><table class="tbl"><thead><tr><th>Order</th><th>School · Team</th><th class="r">Amount</th><th>Method</th><th>Status</th><th>Webhook</th></tr></thead><tbody>
+    ${list.map((x) => { const t = L.teamOf(st, x.teamId); return `<tr><td class="mono">${esc(x.orderId)}<div class="muted">${esc(x.paymentId || '')}</div></td><td>${esc(L.schoolOf(st, x.schoolId).short)}<div class="muted small">${esc(L.compName(st, t))}</div></td><td class="r">${money(x.amount)}</td><td>${esc((x.method || '—').toUpperCase())}</td><td>${{ paid: badge('Paid', 'ok'), created: badge('Created'), authorized: badge('Awaiting webhook', 'warn'), failed: badge('Failed', 'err') }[x.status]}</td><td class="small">${x.signatureVerified ? 'Signature verified<div class="muted">' + fmtTs(x.confirmedAt) + '</div>' : '—'}</td></tr>`; }).join('')}
+    </tbody></table></div></div>` : noHits(q)}`);
 }
 function orgSettings(st) {
   const c = st.config;
@@ -758,7 +795,8 @@ function viewSchool(st, p) {
   S.schoolId = school.id;
   const picker = `<label class="f light">Signed in as<select data-change="school">${schools.map((s) => `<option value="${s.id}" ${s.id === school.id ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select></label>`;
   if (p[1] === 'team' && p[2]) return schoolTeam(st, school, L.teamOf(st, p[2]), picker);
-  const teams = st.teams.filter((t) => t.schoolId === school.id).sort((a, b) => a.sportId.localeCompare(b.sportId) || a.gender.localeCompare(b.gender) || a.categoryId.localeCompare(b.categoryId));
+  const q = qOf('school-teams');
+  const teams = st.teams.filter((t) => t.schoolId === school.id && hit(q, L.sportOf(st, t.sportId).name, L.categoryOf(st, t.categoryId).name, t.categoryId, t.gender)).sort((a, b) => a.sportId.localeCompare(b.sportId) || a.gender.localeCompare(b.gender) || a.categoryId.localeCompare(b.categoryId));
   const rows = teams.map((t) => {
     const sp = L.sportOf(st, t.sportId);
     const ms = L.compMatches(st, L.compIdOf(t)).filter((m) => (m.home === t.id || m.away === t.id) && m.status !== 'completed').sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time));
@@ -770,7 +808,8 @@ function viewSchool(st, p) {
   }).join('');
   return portalShell('school', '', esc(school.name), picker, `
     <p class="lead">Registration closed on ${fmtDate(st.config.season.registrationCloses)} and squads are locked. You can add a late replacement if a squad has space; the player can play once their parent completes DigiLocker verification.</p>
-    <div class="card flush"><div class="tbl-scroll"><table class="tbl"><thead><tr><th>Team</th><th>Squad</th><th>Standing</th><th>Next match</th><th></th></tr></thead><tbody>${rows}</tbody></table></div></div>`, esc(school.city));
+    <div class="tools">${searchBox('school-teams', 'Filter by sport, age group or gender')}</div>
+    ${rows ? `<div class="card flush"><div class="tbl-scroll"><table class="tbl"><thead><tr><th>Team</th><th>Squad</th><th>Standing</th><th>Next match</th><th></th></tr></thead><tbody>${rows}</tbody></table></div></div>` : noHits(q)}`, esc(school.city));
 }
 function schoolTeam(st, school, t, picker) {
   if (!t) return portalShell('school', '', 'Team not found', picker, '<a href="#/school">Back</a>');
@@ -806,14 +845,16 @@ function viewParent(st, p) {
   if (!S.parentPhone || !convs[S.parentPhone]) S.parentPhone = phones[0] || null;
   const inVerify = p[1] === 'verify' && S.vf;
   const studentFor = (ph) => { const m = convs[ph].find((x) => x.studentId); return m && L.studentOf(st, m.studentId); };
+  const q = qOf('parents');
   const list = phones.map((ph) => {
     const s = studentFor(ph);
+    if (!hit(q, ph, ph.replace(/\D/g, ''), s && s.enteredName, s && s.name)) return '';
     return `<li><a href="#/parent" data-action="open-chat" data-phone="${esc(ph)}" class="${ph === S.parentPhone ? 'on' : ''}"><b>Parent of ${esc(s ? s.enteredName : '—')}</b><span class="row small muted"><span class="mono">${esc(ph)}</span>${openOf(ph) ? badge('Action needed', 'warn') : s && s.verification === 'verified' ? badge('Verified', 'ok') : ''}</span></a></li>`;
   }).join('');
   return portalShell('parent', '', 'Parent verification', '', `
     <p class="lead">When a school adds a player, the parent gets a WhatsApp link. Choose a parent to see their phone.</p>
     <div class="parent-wrap">
-      <div class="card flush"><div class="tbl-h">Parent inboxes</div><ul class="convs">${list || '<li class="empty">No messages yet. Add a late replacement in the School portal and send the link.</li>'}</ul></div>
+      <div class="card flush"><div class="tbl-h">Parent inboxes</div>${phones.length ? `<div class="srch-bar">${searchBox('parents', 'Search by student or number', 'sm')}</div>` : ''}<ul class="convs">${list || (q ? `<li class="empty">Nothing matches “${esc(q)}”.</li>` : '<li class="empty">No messages yet. Add a late replacement in the School portal and send the link.</li>')}</ul></div>
       <div class="phone">${inVerify ? phoneVerify(st) : phoneChat(st, S.parentPhone ? convs[S.parentPhone] : [])}</div>
       <div>${verifyExplainer(st)}</div>
     </div>`);
@@ -879,9 +920,17 @@ function viewVenue(st, p) {
   const picker = `<label class="f light">Venue<select data-change="venue">${st.config.venues.map((v) => `<option value="${v.id}" ${v.id === venue.id ? 'selected' : ''}>${esc(v.name)}</option>`).join('')}</select></label>`;
   if (p[1] === 'match' && p[2]) return venueMatch(st, venue, p[2], picker);
   const today = todayIso();
-  const ms = st.matches.filter((m) => m.venueId === venue.id && !m.bye);
+  const q = qOf('venue');
+  const sideText = (id) => { const t = id && L.teamOf(st, id); if (!t) return ''; const sc = L.schoolOf(st, t.schoolId); return `${teamLabel(st, id)} ${sc.name} ${sc.short}`; };
+  const ms = st.matches.filter((m) => {
+    if (m.venueId !== venue.id || m.bye) return false;
+    if (!q) return true;
+    const comp = L.compById(st, m.compId);
+    return hit(q, sideText(m.home), sideText(m.away), L.sportOf(st, comp.sportId).name, L.categoryOf(st, comp.categoryId).name, comp.categoryId, comp.gender, stageLabel(m));
+  });
   const todays = ms.filter((m) => m.date === today).sort((a, b) => a.time.localeCompare(b.time));
-  const upcoming = ms.filter((m) => m.date > today && m.home && m.away).sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time)).slice(0, 12);
+  // While searching, look through the whole remaining schedule rather than the next dozen.
+  const upcoming = ms.filter((m) => m.date > today && m.home && m.away).sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time)).slice(0, q ? 60 : 12);
   const row = (m) => {
     const comp = L.compById(st, m.compId);
     return `<a class="v-row" href="#/venue/match/${m.id}"><span class="v-time">${m.date === today ? m.time : `${fmtDate(m.date)}<br>${m.time}`}</span><span class="v-comp">${esc(L.sportOf(st, comp.sportId).name)} · ${esc(L.categoryOf(st, comp.categoryId).short)} ${esc(comp.gender)}<small>${esc(stageLabel(m))}</small></span>
@@ -889,8 +938,9 @@ function viewVenue(st, p) {
       <span class="v-st">${m.status === 'live' ? `<span class="live-tag">Live ${esc(liveLabel(st, m))}</span> ${fmtScore(m.homeScore)}-${fmtScore(m.awayScore)}` : m.status === 'completed' ? `FT ${fmtScore(m.homeScore)}-${fmtScore(m.awayScore)}` : m.home && m.away ? 'Not started' : 'TBD'}</span></a>`;
   };
   return portalShell('venue', '', esc(venue.name), picker, `
-    ${section(`Today <span class="count">${todays.length}</span>`, `<div class="card flush">${todays.map(row).join('') || '<div class="empty">No matches here today.</div>'}</div>`)}
-    ${section('Coming up', `<div class="card flush">${upcoming.map(row).join('') || '<div class="empty">Nothing scheduled.</div>'}</div>`)}`, esc(venue.detail));
+    <div class="tools">${searchBox('venue', 'Find a school, sport or age group')}</div>
+    ${section(`Today <span class="count">${todays.length}</span>`, `<div class="card flush">${todays.map(row).join('') || (q ? noHits(q) : '<div class="empty">No matches here today.</div>')}</div>`)}
+    ${section('Coming up', `<div class="card flush">${upcoming.map(row).join('') || (q ? noHits(q) : '<div class="empty">Nothing scheduled.</div>')}</div>`)}`, esc(venue.detail));
 }
 async function loadPhotos(matchId, force) {
   const cached = S.photos[matchId];
@@ -981,10 +1031,12 @@ function diagram() {
 }
 function viewInfra(st) {
   const r = costCalc();
+  const eq = qOf('events');
+  const evs = st.events.filter((e) => hit(eq, e.source, e.type, e.detail, e.status)).slice(0, 60);
   return portalShell('infra', '', 'Infrastructure and data handling', '', `
     <div class="cols-infra">
       ${section('Architecture', `<div class="card diagram">${diagram()}<p class="muted small">Dashed lines are signed webhooks. Nothing is marked paid or verified until a webhook passes its signature check. Boxes light up as events happen.</p></div>`)}
-      ${section('Live event stream', `<div class="card flush"><ul class="feed tall">${st.events.slice(0, 60).map(eventRow).join('')}</ul></div>`)}
+      ${section('Live event stream', `<div class="card flush"><div class="srch-bar">${searchBox('events', 'Filter events, e.g. razorpay or webhook', 'sm')}</div><ul class="feed tall">${evs.map(eventRow).join('') || `<li class="empty">Nothing matches “${esc(eq)}”.</li>`}</ul></div>`)}
     </div>
     <div class="cols2">
       ${section('This demo vs production', `<div class="card flush"><table class="tbl"><thead><tr><th>In this demo</th><th>In production</th></tr></thead><tbody>
@@ -1041,7 +1093,8 @@ const ACTIONS = {
   'demo-toggle': () => { S.demo = !S.demo; render(); },
   'demo-close': () => { S.demo = false; },
   cat: (d) => { S.cat = d.cat; render(); },
-  day: (d) => { S.day[d.key] = d.day; render(); },
+  day: (d) => { S.day[d.key] = d.day; delete S.q['m:' + d.key.split('/').slice(0, 2).join('/')]; render(); },
+  'q-clear': (d) => setQuery(d.key, '', false),
   school: (d) => act(() => api('POST', `/api/schools/${d.id}/${d.do}`), d.do === 'approve' ? 'Application accepted' : 'Application declined'),
   'dup-clear': (d) => act(() => api('POST', `/api/duplicates/${encodeURIComponent(d.key)}`, { action: 'clear' }), 'Marked as different students'),
   'dup-remove': (d) => act(() => api('POST', `/api/duplicates/${encodeURIComponent(d.key)}`, { action: 'remove', studentId: d.sid }), 'Duplicate registration removed'),
@@ -1108,13 +1161,28 @@ document.addEventListener('click', (e) => {
   if (el.tagName === 'A' && el.dataset.action !== 'demo-close') e.preventDefault();
   fn(el.dataset);
 });
-document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && (S.menu || S.demo)) { S.menu = null; S.demo = false; render(); } });
+document.addEventListener('keydown', (e) => {
+  if (e.key !== 'Escape') return;
+  const k = e.target.dataset && e.target.dataset.search;
+  if (k != null && S.q[k]) { e.preventDefault(); return setQuery(k, '', true); }
+  if (S.menu || S.demo) { S.menu = null; S.demo = false; render(); }
+});
 document.addEventListener('change', (e) => {
   const c = e.target.dataset.change;
   if (c === 'school') { S.schoolId = e.target.value; store.set('schoolId', S.schoolId); location.hash = '#/school'; render(); }
   if (c === 'venue') { S.venueId = e.target.value; store.set('venueId', S.venueId); S.photos = {}; location.hash = '#/venue'; render(); }
 });
+// Search boxes re-render the page as you type; put the cursor back where it was.
+function setQuery(key, value, keepFocus) {
+  S.q[key] = value;
+  const el0 = document.querySelector(`[data-search="${CSS.escape(key)}"]`);
+  const pos = el0 && keepFocus ? el0.selectionStart : value.length;
+  render();
+  const el = document.querySelector(`[data-search="${CSS.escape(key)}"]`);
+  if (el) { el.focus({ preventScroll: true }); try { el.setSelectionRange(pos, pos); } catch { /* ignore */ } }
+}
 document.addEventListener('input', (e) => {
+  if (e.target.dataset.search != null) return setQuery(e.target.dataset.search, e.target.value, true);
   const k = e.target.dataset.cost;
   if (!k) return;
   S.cost[k] = Number(e.target.value) || 0;

@@ -690,3 +690,46 @@ input[type=range] { padding: 0; accent-color: var(--c-hi); }
   .bkl-round + .bkl-round { margin-top: 6px; }
 }
 .boot { min-height: 100vh; display: grid; place-items: center; background: var(--c-base); color: #ffffffcc; font-weight: 700; font-size: 18px; }
+
+/* ---------- search ---------- */
+.tools { display: flex; gap: 12px; align-items: center; margin-bottom: 18px; }
+.srch { position: relative; display: flex; align-items: center; width: 100%; max-width: 420px; }
+.srch svg { position: absolute; left: 14px; width: 17px; height: 17px; color: var(--muted); pointer-events: none; }
+.srch input { width: 100%; padding: 10px 40px 10px 40px; border-radius: 999px; border: 1px solid var(--line-2); background: #fff; box-shadow: 0 1px 2px #0000000a; }
+.srch input::placeholder { color: #8d8d98; font-weight: 500; }
+.srch input::-webkit-search-cancel-button { -webkit-appearance: none; display: none; }
+.srch input:focus { outline: 2px solid var(--c-accent); outline-offset: -1px; border-color: transparent; }
+.srch-x { position: absolute; right: 6px; width: 30px; height: 30px; display: grid; place-items: center; border: 0; background: transparent; border-radius: 50%; font-size: 20px; line-height: 1; color: var(--muted); cursor: pointer; }
+.srch-x:hover { background: var(--bg); color: var(--ink); }
+.srch.sm input { padding-top: 8px; padding-bottom: 8px; font-size: 14px; }
+.srch.sm svg { width: 15px; height: 15px; left: 13px; }
+.srch-bar { padding: 10px 12px; border-bottom: 1px solid var(--line); }
+.srch-bar .srch { max-width: none; }
+.day-sub { font-size: 15px; font-weight: 600; color: var(--muted); margin-left: 10px; letter-spacing: 0; }
+.convs li.empty, .feed li.empty { box-shadow: none; border-radius: 0; }
+@media (max-width: 760px) {
+  .srch { max-width: none; }
+  .srch input { font-size: 16px; } /* stops iOS zooming into the field */
+  .day-sub { display: block; margin: 4px 0 0; }
+}
+
+/* ---------- scrollbars ---------- */
+/* Thin, rounded and quiet everywhere; a little stronger while the pointer is over the area. */
+html { scrollbar-width: thin; scrollbar-color: #b4b4bf var(--bg); }
+.tbl-scroll, .bk-scroll, .feed, .convs, .ph-chat, .ph-web, .menu, .days, .sc-row, .demo-menu {
+  scrollbar-width: thin; scrollbar-color: #cfcfd8 transparent; overscroll-behavior-x: contain;
+}
+.feed, .convs, .ph-chat, .ph-web, .menu { overscroll-behavior: contain; }
+.tbl-scroll:hover, .bk-scroll:hover, .feed:hover, .convs:hover, .ph-chat:hover, .ph-web:hover { scrollbar-color: #9a9aa5 transparent; }
+/* on the dark red bands */
+.days, .sc-row, .menu { scrollbar-color: #ffffff38 transparent; }
+.days:hover, .sc-row:hover, .menu:hover { scrollbar-color: #ffffff70 transparent; }
+.ph-chat { scrollbar-color: #00000026 transparent; }
+/* Safari and older WebKit, which ignore scrollbar-color */
+@supports not (scrollbar-color: auto) {
+  ::-webkit-scrollbar { width: 10px; height: 10px; }
+  ::-webkit-scrollbar-track, ::-webkit-scrollbar-corner { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: #c4c4cc; border-radius: 99px; border: 3px solid transparent; background-clip: padding-box; }
+  ::-webkit-scrollbar-thumb:hover { background-color: #9a9aa5; }
+  .days::-webkit-scrollbar-thumb, .sc-row::-webkit-scrollbar-thumb, .menu::-webkit-scrollbar-thumb { background-color: #ffffff40; }
+}
