@@ -1,0 +1,7 @@
+{
+  "name": "school-sports-tournament-demo",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Local visual demo of the school sports tournament platform (dummy data)",
+  "scripts": { "start": "node server.js" }
+}
