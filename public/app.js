@@ -77,11 +77,35 @@ function stageLabel(m) {
 }
 
 // ---------- api & sync ----------
+// With `node server.js` the API is served over HTTP. On a static host (GitHub Pages) there is no server,
+// so the same back end (engine.js) runs in this tab and requests are answered in-process.
+let engine = null;
 async function api(method, url, body) {
+  if (engine) {
+    const r = engine.request(method, url, body ? JSON.parse(JSON.stringify(body)) : {});
+    const data = JSON.parse(JSON.stringify(r.data || {})); // copy, exactly as if it came over the wire
+    if (r.status >= 400) throw new Error(data.error || 'Request failed');
+    return data;
+  }
   const res = await fetch(url, { method, headers: body ? { 'Content-Type': 'application/json' } : {}, body: body ? JSON.stringify(body) : undefined });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(data.error || res.statusText);
   return data;
+}
+// Signed photo links: a real URL with a server, a data: URL generated in-tab without one.
+const photoCache = new Map();
+function photoSrc(url) {
+  if (!engine) return url;
+  if (!photoCache.has(url)) {
+    const r = engine.request('GET', url);
+    photoCache.set(url, r.raw ? 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(r.raw) : '');
+  }
+  return photoCache.get(url);
+}
+async function rawGet(url) {
+  if (engine) { const r = engine.request('GET', url); return { status: r.status, error: r.data && r.data.error }; }
+  const res = await fetch(url);
+  return { status: res.status, error: (await res.json().catch(() => ({}))).error };
 }
 function toast(msg, kind) {
   const el = document.createElement('div');
@@ -900,7 +924,7 @@ function venueMatch(st, venue, id, picker) {
     return section(`<span class="club-in">${crest(st, t, 22)}${esc(L.schoolOf(st, t.schoolId).name)}</span>`, `<div class="players">${players.map((s) => {
       const url = ph.urls && ph.urls[s.id];
       const iss = L.playerIssues(st, t, s);
-      return `<div class="pc ${m.checkins[s.id] ? 'in' : ''} ${iss.length ? 'bad' : ''}"><div class="pc-ph">${ph.loading ? 'Loading…' : ph.error ? esc(ph.error) : expired ? 'Link expired' : url ? `<img src="${url}" alt="">` : 'No verified photo'}</div>
+      return `<div class="pc ${m.checkins[s.id] ? 'in' : ''} ${iss.length ? 'bad' : ''}"><div class="pc-ph">${ph.loading ? 'Loading…' : ph.error ? esc(ph.error) : expired ? 'Link expired' : url ? `<img src="${esc(photoSrc(url))}" alt="">` : 'No verified photo'}</div>
         <div class="pc-m"><b>${esc(s.name || s.enteredName)}</b><span>${s.dob ? `Born ${fmtDate(s.dob)}` : ''}</span>${iss.length ? `<span class="err-t">Cannot play: ${esc(iss[0].text)}</span>` : ''}
         ${!done && !iss.length ? `<button class="btn sm ${m.checkins[s.id] ? 'ok' : ''}" data-action="checkin" data-match="${m.id}" data-sid="${s.id}" data-present="${m.checkins[s.id] ? 0 : 1}">${m.checkins[s.id] ? 'Checked in' : 'Photo matches · check in'}</button>` : ''}</div></div>`;
     }).join('')}</div>`, `<span class="muted small">${inCount}/${players.length} checked in</span>`);
@@ -1050,8 +1074,8 @@ const ACTIONS = {
     const ph = S.photos[d.match];
     const url = ph && ph.urls && Object.values(ph.urls)[0];
     if (!url) return toast('Load the photo links first', 'err');
-    const res = await fetch(url.replace(/sig=([0-9a-f])/, (x, c) => 'sig=' + (c === 'a' ? 'b' : 'a')));
-    S.tamper[d.match] = `${res.status} ${(await res.json().catch(() => ({}))).error || ''}`;
+    const res = await rawGet(url.replace(/sig=([0-9a-f])/, (x, c) => 'sig=' + (c === 'a' ? 'b' : 'a')));
+    S.tamper[d.match] = `${res.status} ${res.error || ''}`;
     render();
   },
   'end-season': () => { if (confirm('Delete all student data for this season? This simulates deleting the season project, including backups.')) act(() => api('POST', '/api/admin/end-season'), 'Season project deleted'); },
@@ -1117,6 +1141,17 @@ document.addEventListener('submit', async (e) => {
 });
 
 (async function boot() {
+  let server = false;
+  try {
+    const res = await fetch('api/sync?dv=-1&lv=0', { cache: 'no-store' });
+    server = res.ok && (res.headers.get('content-type') || '').includes('application/json');
+  } catch { server = false; }
+  if (!server) {
+    app.innerHTML = '<div class="boot">Loading the season…</div>';
+    await new Promise((r) => setTimeout(r, 30)); // let the message paint before the season is generated
+    engine = window.Engine.createEngine();
+    setInterval(engine.tick, 3000);
+  }
   await sync(true);
   onRoute();
   setInterval(() => sync(false), 2000);

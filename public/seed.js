@@ -1,7 +1,11 @@
 // Dummy data for the demo. Every school, student, phone number and government record here is fictional.
 // The season is generated relative to today's date so that there is always something live,
 // something finished and something still to come.
-const L = require('../public/shared.js');
+(function (root, factory) {
+  if (typeof module === 'object' && module.exports) module.exports = factory(require('./shared.js'));
+  else root.Seed = factory(root.Logic);
+})(typeof self !== 'undefined' ? self : this, function (L) {
+'use strict';
 
 function mulberry32(a) {
   return function () {
@@ -270,4 +274,5 @@ function createSeed(now = new Date()) {
   return { state, gov };
 }
 
-module.exports = { createSeed, mulberry32 };
+return { createSeed, mulberry32 };
+});

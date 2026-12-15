@@ -33,13 +33,12 @@ Open http://localhost:3000. The season is generated around today's date, so ther
 
 ## Layout
 
-- `server.js` — mock API, live match engine, webhook queue with signature checks, signed photo URLs
-- `lib/seed.js` — dummy season: 16 schools, 42 competitions, ~4,000 students
+- `public/engine.js` — the back end: mock API, live match engine, webhook queue with signature checks, signed photo URLs (runs in Node or in the browser)
+- `server.js` — serves `public/` and the engine over HTTP for local use
+- `public/seed.js` — dummy season: 16 schools, 42 competitions, ~4,000 students
 - `public/shared.js` — tournament rules: eligibility, draw, standings, knockout bracket
-- `api/index.js`, `vercel.json` — Vercel deployment (the API runs as one serverless function)
 - `public/app.js`, `public/styles.css` — the UI
 
-## Deploying to Vercel
+## GitHub Pages
 
-Import the repo in Vercel (no build step, no framework). Static files are served from `public/` and every `/api/*` call goes to `api/index.js`.
-The demo keeps its data in memory, so on Vercel each server instance has its own copy: a cold start begins a fresh season, and changes made in the portals may not persist. That is fine for showing the demo; the production design uses Cloud SQL.
+Every push to `main` publishes `public/` to GitHub Pages (`.github/workflows/pages.yml`). Pages has no server, so the page runs the same back end (`public/engine.js`) inside the browser tab: live matches, webhooks with signature checks and signed photo links all work, and each visitor gets their own season. Reloading the page starts a fresh one.

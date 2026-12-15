@@ -689,3 +689,4 @@ input[type=range] { padding: 0; accent-color: var(--c-hi); }
   .bkl .champ-tag { margin-bottom: 10px; }
   .bkl-round + .bkl-round { margin-top: 6px; }
 }
+.boot { min-height: 100vh; display: grid; place-items: center; background: var(--c-base); color: #ffffffcc; font-weight: 700; font-size: 18px; }
